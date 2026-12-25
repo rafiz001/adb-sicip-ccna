@@ -5,6 +5,13 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>VU-SICIP Routine | Varendra University</title>
   <meta name="description" content="VU-SICIP Vendor Certification Training Project class routine - CCNA and Japanese Language Course schedule." />
+  <meta name="theme-color" content="#4f46e5" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="VU Routine" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" href="./favicon.png" type="image/png" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -106,7 +113,7 @@
       ]
     };
 
-    const DAY_ORDER = ["Saturday","Sunday","Monday","Tuesday","Wednesday","Thursday","Friday"];
+    const DAY_ORDER = ["Friday","Saturday","Sunday","Monday","Tuesday","Wednesday","Thursday"];
     const DAY_SHORT = { Saturday:"Sat", Sunday:"Sun", Monday:"Mon", Tuesday:"Tue", Wednesday:"Wed", Thursday:"Thu", Friday:"Fri" };
 
     const courseMeta = {
@@ -121,7 +128,7 @@
         soft: "bg-indigo-50 dark:bg-indigo-500/10",
         text: "text-indigo-600 dark:text-indigo-400",
         ring: "ring-indigo-400",
-        icon: "🖧"
+        icon: "network"
       },
       jp_batch_1: {
         label: "Japanese",
@@ -134,9 +141,29 @@
         soft: "bg-rose-50 dark:bg-rose-500/10",
         text: "text-rose-600 dark:text-rose-400",
         ring: "ring-rose-400",
-        icon: "あ"
+        icon: "language"
       }
     };
+
+    function CourseIcon({ type, className = "w-4 h-4" }) {
+      if (type === 'network') {
+        return (
+          <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="6" rx="1.5" />
+            <rect x="3" y="15" width="6" height="6" rx="1.5" />
+            <rect x="15" y="15" width="6" height="6" rx="1.5" />
+            <path d="M12 9v3m0 0-4 3m4-3 4 3" />
+          </svg>
+        );
+      }
+      return (
+        <svg className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M4 6h10a4 4 0 0 1 4 4v8H8a4 4 0 0 0-4 4V6z" />
+          <path d="M4 18a4 4 0 0 1 4-4h10" />
+          <path d="M8 10h5" />
+        </svg>
+      );
+    }
 
     function getMeta(id) { return courseMeta[id] || courseMeta.ccna; }
 
@@ -180,7 +207,7 @@
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap mb-1.5">
                 <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[11px] font-bold ${m.badge}`}>
-                  <span className="text-xs leading-none">{m.icon}</span>{m.label}
+                  <CourseIcon type={m.icon} className="w-3.5 h-3.5" />{m.label}
                 </span>
                 <ModePill mode={cls.mode} />
               </div>
@@ -249,7 +276,7 @@
     }
 
     function DayWiseView({ schedule, todayName, filterCourse }) {
-      const [activeDay, setActiveDay] = useState(todayName && DAY_ORDER.includes(todayName) ? todayName : 'Saturday');
+      const [activeDay, setActiveDay] = useState(todayName && DAY_ORDER.includes(todayName) ? todayName : 'Friday');
       const day = schedule.find(d => d.day === activeDay);
       return (
         <div className="space-y-5">
@@ -469,9 +496,12 @@
       const [view, setView] = useState('week'); // day | week | table | agenda
       const [filterCourse, setFilterCourse] = useState('all');
       const [orientationHint, setOrientationHint] = useState('landscape');
+      const [installPrompt, setInstallPrompt] = useState(null);
+      const [isInstalled, setIsInstalled] = useState(false);
 
       useEffect(() => {
-        // Load the JSON file so the page reflects ./vu_sicip_routine.json
+        // Load the JSON file so the page reflects ./vu_sicip_routine.json.
+        // network-first behavior is handled by the service worker when present.
         fetch('./vu_sicip_routine.json', { cache: 'no-store' })
           .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
           .then(data => {
@@ -481,10 +511,50 @@
             }
           })
           .catch(() => {
-            // Fallback to embedded data (works when opened as file://)
+            // Fallback to embedded/cached-app data (works offline or on file://)
             setSource('embedded');
           });
       }, []);
+
+      useEffect(() => {
+        // Register service worker for PWA/offline support.
+        if ('serviceWorker' in navigator) {
+          window.addEventListener('load', () => {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
+          });
+        }
+      }, []);
+
+      useEffect(() => {
+        const checkInstalled = () => {
+          const standalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+          setIsInstalled(standalone);
+        };
+        checkInstalled();
+        window.addEventListener('appinstalled', checkInstalled);
+        const mq = window.matchMedia('(display-mode: standalone)');
+        if (mq.addEventListener) mq.addEventListener('change', checkInstalled);
+        return () => {
+          window.removeEventListener('appinstalled', checkInstalled);
+          if (mq.removeEventListener) mq.removeEventListener('change', checkInstalled);
+        };
+      }, []);
+
+      useEffect(() => {
+        const handler = (e) => {
+          e.preventDefault();
+          setInstallPrompt(e);
+        };
+        window.addEventListener('beforeinstallprompt', handler);
+        return () => window.removeEventListener('beforeinstallprompt', handler);
+      }, []);
+
+      const handleInstall = async () => {
+        if (!installPrompt) return;
+        installPrompt.prompt();
+        try { await installPrompt.userChoice; } catch (e) {}
+        setInstallPrompt(null);
+      };
 
       const todayName = useMemo(() => {
         const days = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
@@ -512,6 +582,28 @@
         setView(isPortrait ? 'day' : 'table');
       }, []);
 
+      // Refresh routine when back online (keeps content updated without cache issues)
+      useEffect(() => {
+        const refresh = () => {
+          fetch('./vu_sicip_routine.json', { cache: 'no-store' })
+            .then(r => r.ok ? r.json() : Promise.reject())
+            .then(data => {
+              if (data && Array.isArray(data.schedule)) {
+                setRoutine(data);
+                setSource('json');
+              }
+            })
+            .catch(() => {});
+        };
+        window.addEventListener('online', refresh);
+        return () => window.removeEventListener('online', refresh);
+      }, []);
+
+      const orderedSchedule = useMemo(() => {
+        const map = new Map((routine.schedule || []).map(d => [d.day, d]));
+        return DAY_ORDER.map(day => map.get(day) || { day, is_day_off: false, classes: [] });
+      }, [routine]);
+
       const views = [
         { id: 'day', label: 'Day', icon: (<svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M8 7V3m8 4V3M4 11h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M9 15h6"/></svg>) },
         { id: 'week', label: 'Weekly', icon: (<svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M4 5h16v14H4zM4 10h16M9 10v9"/></svg>) },
@@ -526,6 +618,7 @@
       ];
 
       const totalClasses = routine.schedule.reduce((s,d) => s + d.classes.length, 0);
+      const orderedTotalClasses = orderedSchedule.reduce((s,d) => s + d.classes.length, 0);
 
       return (
         <div className="min-h-screen">
@@ -540,8 +633,8 @@
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
               <div className="flex items-center justify-between gap-4">
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center font-extrabold shadow-soft shrink-0">
-                    VU
+                  <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex items-center justify-center shadow-soft shrink-0 overflow-hidden">
+                    <img src="./logo.png" alt="VU logo" className="w-full h-full object-contain p-0.5" />
                   </div>
                   <div className="min-w-0">
                     <p className="text-sm font-bold text-slate-900 dark:text-white truncate">VU-SICIP Routine</p>
@@ -553,6 +646,14 @@
                     <span className={`w-2 h-2 rounded-full ${orientationHint === 'portrait' ? 'bg-amber-400' : 'bg-emerald-400'}`}></span>
                     <span className="capitalize">{orientationHint}</span>
                   </div>
+                  {!isInstalled && installPrompt && (
+                    <button onClick={handleInstall}
+                      className="inline-flex items-center gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-500 transition-colors shadow-soft"
+                      aria-label="Install app" title="Install this routine as an app">
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 17v2h14v-2"/></svg>
+                      <span className="hidden sm:inline">Install app</span>
+                    </button>
+                  )}
                   <button onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
                     className="inline-flex items-center justify-center w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
                     aria-label="Toggle theme" title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
@@ -600,9 +701,9 @@
               <StatCard color="indigo" label="Total weekly" value={`${routine.summary.total_weekly_hours} hrs`} sub={`${totalClasses} classes per week`}
                 icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>} />
               <StatCard color="indigo" label="CCNA" value={`${routine.summary.ccna_hours} hrs`} sub="Room-104 · 5 days"
-                icon={<span className="text-lg font-bold">🖧</span>} />
+                icon={<CourseIcon type="network" className="w-5 h-5" />} />
               <StatCard color="rose" label="Japanese" value={`${routine.summary.language_hours} hrs`} sub="Room-109 · 1 online"
-                icon={<span className="text-base font-bold">あ</span>} />
+                icon={<CourseIcon type="language" className="w-5 h-5" />} />
               <StatCard color="amber" label="Day off" value={routine.summary.day_off} sub="Weekly rest day"
                 icon={<svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M12 3v2m6.36.64-1.42 1.42M21 12h-2M6.34 6.34 4.92 4.92M5 12H3m3.34 5.66-1.42 1.42M12 19v2m6.36-3.34-1.42-1.42M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/></svg>} />
             </section>
@@ -646,10 +747,10 @@
 
             {/* Main view */}
             <section className="mb-8">
-              {view === 'day' && <DayWiseView schedule={routine.schedule} todayName={todayName} filterCourse={filterCourse} />}
-              {view === 'week' && <WeekListView schedule={routine.schedule} todayName={todayName} filterCourse={filterCourse} />}
-              {view === 'table' && <WeekTableView schedule={routine.schedule} todayName={todayName} filterCourse={filterCourse} />}
-              {view === 'agenda' && <AgendaView schedule={routine.schedule} todayName={todayName} filterCourse={filterCourse} />}
+              {view === 'day' && <DayWiseView schedule={orderedSchedule} todayName={todayName} filterCourse={filterCourse} />}
+              {view === 'week' && <WeekListView schedule={orderedSchedule} todayName={todayName} filterCourse={filterCourse} />}
+              {view === 'table' && <WeekTableView schedule={orderedSchedule} todayName={todayName} filterCourse={filterCourse} />}
+              {view === 'agenda' && <AgendaView schedule={orderedSchedule} todayName={todayName} filterCourse={filterCourse} />}
             </section>
 
             {/* Course details / legend */}
@@ -662,7 +763,7 @@
                     <div className={`absolute top-0 right-0 w-28 h-28 ${m.soft} rounded-full -mr-10 -mt-10`}></div>
                     <div className="relative">
                       <div className="flex items-center gap-3 mb-3">
-                        <div className={`w-10 h-10 rounded-xl ${m.soft} ${m.text} flex items-center justify-center text-lg font-bold`}>{m.icon}</div>
+                        <div className={`w-10 h-10 rounded-xl ${m.soft} ${m.text} flex items-center justify-center`}><CourseIcon type={m.icon} className="w-5 h-5" /></div>
                         <div>
                           <h3 className="font-bold text-slate-900 dark:text-white">{course.name}</h3>
                           <p className="text-xs text-slate-500 dark:text-slate-400">{course.room}</p>
