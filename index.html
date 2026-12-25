@@ -522,46 +522,36 @@
       useEffect(() => {
         // Register service worker for PWA/offline support.
         if ('serviceWorker' in navigator) {
+          let refreshing = false;
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (!refreshing) {
+              refreshing = true;
+              window.location.reload();
+            }
+          });
+
           const register = async () => {
             try {
-              const hadController = !!navigator.serviceWorker.controller;
               const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
-
-              const requestSkipWaiting = (worker) => {
-                if (worker) {
-                  worker.postMessage({ type: 'SKIP_WAITING' });
-                }
-              };
-
               if (reg.waiting) {
-                requestSkipWaiting(reg.waiting);
+                reg.waiting.postMessage({ type: 'SKIP_WAITING' });
               }
-
               reg.addEventListener('updatefound', () => {
                 const nw = reg.installing;
                 if (!nw) return;
                 nw.addEventListener('statechange', () => {
                   if (nw.state === 'installed' && navigator.serviceWorker.controller) {
-                    requestSkipWaiting(nw);
+                    nw.postMessage({ type: 'SKIP_WAITING' });
                   }
                 });
               });
-
-              // Reload once when a new service worker takes control (update case).
-              let reloaded = false;
-              navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (!hadController || reloaded) return;
-                reloaded = true;
-                window.location.reload();
-              });
-
-              // Check for updates when coming back online.
               window.addEventListener('online', () => { reg.update().catch(() => {}); });
               reg.update().catch(() => {});
             } catch (e) {
               // ignore
             }
           };
+
           if (document.readyState === 'complete') register();
           else window.addEventListener('load', register, { once: true });
         }

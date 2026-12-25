@@ -10,7 +10,7 @@
  * - Same-origin static assets: cache-first, background refresh into STATIC_CACHE.
  * - Cross-origin (CDN/fonts): cache-first, then network; store in RUNTIME_CACHE.
  */
-const VERSION = 'vu-sicip-2026-05-15-5';
+const VERSION = 'vu-sicip-2026-05-15-6';
 const STATIC_CACHE = `static-${VERSION}`;
 const RUNTIME_CACHE = `runtime-${VERSION}`;
 
@@ -57,13 +57,17 @@ async function precache() {
   }));
 
   // Cross-origin CDN assets: best-effort but important for offline rendering.
-  // Use Request objects as keys so caches.match(request) works reliably.
+  // Prefer CORS so we can validate response.ok; fall back to no-cors (opaque) if needed.
   await Promise.all(CDN_ASSETS.map(async (url) => {
     try {
-      const req = new Request(url, { mode: 'no-cors' });
-      const res = await fetch(req);
-      if (res) {
-        await staticCache.put(req, res.clone());
+      let res;
+      try {
+        res = await fetch(new Request(url, { mode: 'cors' }));
+      } catch (_) {
+        res = await fetch(new Request(url, { mode: 'no-cors' }));
+      }
+      if (res && (res.ok || res.type === 'opaque')) {
+        await staticCache.put(new Request(url), res.clone());
       }
     } catch (e) {
       // Ignore individual CDN failure; runtime caching may fill it later.
@@ -133,7 +137,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        if (response && response.ok) {
+        if (response && response.ok && response.type === 'basic') {
           event.waitUntil(putInCache(STATIC_CACHE, './index.html', response.clone()));
         }
         return response;
