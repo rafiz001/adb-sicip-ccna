@@ -1,16 +1,22 @@
-/* VU-SICIP Routine Service Worker
+/* CCNA Course PWA Service Worker
+ *
+ * All critical assets (app shell, bundled React app, Tailwind CSS, Inter fonts)
+ * are same-origin local files — no CDN or opaque no-cors fallback is used.
+ * This makes offline cold-start deterministic and removes CDN-related cache risk.
  *
  * Caching model:
- * - STATIC_CACHE (versioned): app shell + precached CDN assets. Refreshed on deploy (VERSION bump).
- * - RUNTIME_CACHE (versioned): runtime-cached items (routine JSON, font files, misc). Cleared on activate.
+ * - STATIC_CACHE (versioned): app shell + local built assets. Precached on install,
+ *   background-refreshed, and replaced when VERSION is bumped on deploy.
+ * - RUNTIME_CACHE (versioned): routine JSON (vu_sicip_routine.json) and any
+ *   optional cross-origin OK responses. Cleared on activate.
  *
  * Strategies:
  * - vu_sicip_routine.json: network-first (fresh when online), cache fallback offline.
  * - Navigation: network-first, fallback to cached index.html offline.
  * - Same-origin static assets: cache-first, background refresh into STATIC_CACHE.
- * - Cross-origin (CDN/fonts): cache-first, then network; store in RUNTIME_CACHE.
+ * - Cross-origin: cache-first, then network; only OK (non-opaque) responses cached.
  */
-const VERSION = 'vu-sicip-2026-05-15-6';
+const VERSION = 'vu-sicip-2026-12-25-2';
 const STATIC_CACHE = `static-${VERSION}`;
 const RUNTIME_CACHE = `runtime-${VERSION}`;
 
@@ -19,6 +25,13 @@ const APP_SHELL = [
   './index.html',
   './manifest.webmanifest',
   './vu_sicip_routine.json',
+  './assets/app.css',
+  './assets/app.js',
+  './assets/fonts/inter-latin-400-normal.woff2',
+  './assets/fonts/inter-latin-500-normal.woff2',
+  './assets/fonts/inter-latin-600-normal.woff2',
+  './assets/fonts/inter-latin-700-normal.woff2',
+  './assets/fonts/inter-latin-800-normal.woff2',
   './logo.png',
   './favicon.png',
   './icon-192.png',
@@ -27,51 +40,41 @@ const APP_SHELL = [
   './icon-maskable-512.png'
 ];
 
-// Critical external assets needed for the app to render offline.
-const CDN_ASSETS = [
-  'https://cdn.tailwindcss.com',
-  'https://unpkg.com/react@18/umd/react.production.min.js',
-  'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
-  'https://unpkg.com/@babel/standalone/babel.min.js',
-  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap'
-];
+// Normalize same-origin keys to stable, query-free absolute URLs so precache and
+// fetch refreshes never create duplicate CacheStorage entries across deploys.
+// Cross-origin requests keep their Request object (URL + mode) as the key.
+function normalizeCacheKey(input) {
+  if (typeof input !== 'string' && input && input.url) {
+    const parsed = new URL(input.url);
+    if (parsed.origin === self.location.origin) {
+      parsed.search = '';
+      parsed.hash = '';
+      return parsed.href;
+    }
+    return input;
+  }
+  const parsed = new URL(String(input), self.location.href);
+  if (parsed.origin === self.location.origin) {
+    parsed.search = '';
+    parsed.hash = '';
+  }
+  return parsed.href;
+}
 
 async function putInCache(cacheName, request, response) {
-  if (!response) return;
-  // Cache OK responses and opaque cross-origin responses.
-  if (response.ok || response.type === 'opaque') {
-    const cache = await caches.open(cacheName);
-    await cache.put(request, response.clone());
-  }
+  if (!response || !response.ok) return;
+  const cache = await caches.open(cacheName);
+  await cache.put(normalizeCacheKey(request), response.clone());
 }
 
 async function precache() {
   const staticCache = await caches.open(STATIC_CACHE);
-
-  // Same-origin shell: required.
+  // Strict precache: all local assets must succeed for reliable offline support.
   await Promise.all(APP_SHELL.map(async (url) => {
     const req = new Request(url, { cache: 'reload' });
     const res = await fetch(req);
     if (!res.ok) throw new Error(`Failed to precache ${url}: ${res.status}`);
-    await staticCache.put(req, res);
-  }));
-
-  // Cross-origin CDN assets: best-effort but important for offline rendering.
-  // Prefer CORS so we can validate response.ok; fall back to no-cors (opaque) if needed.
-  await Promise.all(CDN_ASSETS.map(async (url) => {
-    try {
-      let res;
-      try {
-        res = await fetch(new Request(url, { mode: 'cors' }));
-      } catch (_) {
-        res = await fetch(new Request(url, { mode: 'no-cors' }));
-      }
-      if (res && (res.ok || res.type === 'opaque')) {
-        await staticCache.put(new Request(url), res.clone());
-      }
-    } catch (e) {
-      // Ignore individual CDN failure; runtime caching may fill it later.
-    }
+    await staticCache.put(normalizeCacheKey(req), res);
   }));
 }
 
@@ -92,16 +95,11 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
+// Always look up by the normalized key (URL string for same-origin, Request for cross-origin).
 async function matchCached(request) {
-  const exact = await caches.match(request);
-  if (exact) return exact;
-  const ignoreSearch = await caches.match(request, { ignoreSearch: true });
-  if (ignoreSearch) return ignoreSearch;
-  if (typeof request === 'string' || request.url) {
-    const byUrl = await caches.match(typeof request === 'string' ? request : request.url);
-    if (byUrl) return byUrl;
-  }
-  return null;
+  const key = normalizeCacheKey(request);
+  return (await caches.match(key))
+    || (await caches.match(key, { ignoreSearch: true }));
 }
 
 async function networkFirst(request, { cacheName = RUNTIME_CACHE, cacheKey = request } = {}) {
@@ -143,8 +141,7 @@ self.addEventListener('fetch', (event) => {
         return response;
       } catch (err) {
         return (await matchCached('./index.html'))
-          || (await caches.match('./index.html', { ignoreSearch: true }))
-          || (await caches.match('./', { ignoreSearch: true }))
+          || (await matchCached('./'))
           || new Response('Offline. Please reconnect and reload once.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       }
     })());
@@ -175,8 +172,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Cross-origin (CDN scripts/styles/fonts): cache-first for offline reliability.
-  // Cache runtime responses (including font files like fonts.gstatic.com .woff2).
+  // Cross-origin (optional): cache-first, then network; never cache opaque responses.
   event.respondWith((async () => {
     const cached = await matchCached(request);
     if (cached) return cached;
@@ -185,8 +181,6 @@ self.addEventListener('fetch', (event) => {
       await putInCache(RUNTIME_CACHE, request, response);
       return response;
     } catch (err) {
-      const byUrl = await caches.match(request.url);
-      if (byUrl) return byUrl;
       return new Response('', { status: 504, statusText: 'Offline' });
     }
   })());

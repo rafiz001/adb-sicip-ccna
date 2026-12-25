@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+@font-face{font-family:Inter;font-style:normal;font-display:swap;font-weight:400;src:url('./fonts/inter-latin-400-normal.woff2') format('woff2');}
+@font-face{font-family:Inter;font-style:normal;font-display:swap;font-weight:500;src:url('./fonts/inter-latin-500-normal.woff2') format('woff2');}
+@font-face{font-family:Inter;font-style:normal;font-display:swap;font-weight:600;src:url('./fonts/inter-latin-600-normal.woff2') format('woff2');}
+@font-face{font-family:Inter;font-style:normal;font-display:swap;font-weight:700;src:url('./fonts/inter-latin-700-normal.woff2') format('woff2');}
+@font-face{font-family:Inter;font-style:normal;font-display:swap;font-weight:800;src:url('./fonts/inter-latin-800-normal.woff2') format('woff2');}
+html, body { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
+    .glass { backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+    .timeline-line::before {
+      content: '';
+      position: absolute;
+      left: 1.1rem;
+      top: 0.75rem;
+      bottom: 0.75rem;
+      width: 2px;
+      background: linear-gradient(to bottom, #818cf8, #c084fc, #818cf8);
+      opacity: 0.25;
+      border-radius: 2px;
+    }
+    @media print {
+      .no-print { display: none !important; }
+      body { background: white !important; }
+      .print-break { break-inside: avoid; }
+    }
+    /* smooth theme transition */
+    .theme-transition, .theme-transition * { transition: background-color .2s ease, color .2s ease, border-color .2s ease, box-shadow .2s ease; }
+    /* hide scrollbar for day chips */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
