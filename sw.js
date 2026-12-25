@@ -1,11 +1,11 @@
 /* VU-SICIP Routine Service Worker
- * Strategy:
- * - App shell: precached, served cache-first with background refresh.
- * - Routine JSON: network-first (so updates appear when online), fallback to cache for offline.
- * - Other GET assets (icons, fonts, CDN): stale-while-revalidate.
- * This avoids stale routine data while keeping offline support.
+ * Offline strategy:
+ * - Precache app shell + required CDN scripts/styles on install.
+ * - Routine JSON: network-first (updates when online), cache fallback offline.
+ * - Navigation: network-first, fallback to cached index.html offline.
+ * - Other assets: cache-first, then network, then cache.
  */
-const VERSION = 'vu-sicip-2026-05-15-1';
+const VERSION = 'vu-sicip-2026-05-15-4';
 const STATIC_CACHE = `static-${VERSION}`;
 const RUNTIME_CACHE = `runtime-${VERSION}`;
 
@@ -22,10 +22,48 @@ const APP_SHELL = [
   './icon-maskable-512.png'
 ];
 
+// Critical external assets needed for the app to render offline.
+const CDN_ASSETS = [
+  'https://cdn.tailwindcss.com',
+  'https://unpkg.com/react@18/umd/react.production.min.js',
+  'https://unpkg.com/react-dom@18/umd/react-dom.production.min.js',
+  'https://unpkg.com/@babel/standalone/babel.min.js',
+  'https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap'
+];
+
+async function putInCache(cacheName, request, response) {
+  if (!response) return;
+  if (response.ok || response.type === 'opaque') {
+    const cache = await caches.open(cacheName);
+    await cache.put(request, response.clone());
+  }
+}
+
+async function precache() {
+  const cache = await caches.open(STATIC_CACHE);
+
+  // Same-origin shell: required.
+  await Promise.all(APP_SHELL.map(async (url) => {
+    const req = new Request(url, { cache: 'reload' });
+    const res = await fetch(req);
+    if (!res.ok) throw new Error(`Failed to precache ${url}`);
+    await cache.put(req, res.clone());
+  }));
+
+  // Cross-origin CDN assets: best-effort but important for offline rendering.
+  await Promise.all(CDN_ASSETS.map(async (url) => {
+    try {
+      const res = await fetch(new Request(url, { mode: 'no-cors' }));
+      if (res) await cache.put(url, res.clone());
+    } catch (e) {
+      // ignore; runtime cache may cover it after first online use
+    }
+  }));
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    const cache = await caches.open(STATIC_CACHE);
-    await cache.addAll(APP_SHELL.map((url) => new Request(url, { cache: 'reload' })));
+    await precache();
     await self.skipWaiting();
   })());
 });
@@ -34,41 +72,65 @@ self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
     await Promise.all(keys
-      .filter((k) => k.startsWith('static-') || k.startsWith('runtime-'))
-      .filter((k) => k !== STATIC_CACHE && k !== RUNTIME_CACHE)
+      .filter((k) => (k.startsWith('static-') || k.startsWith('runtime-')) && k !== STATIC_CACHE && k !== RUNTIME_CACHE)
       .map((k) => caches.delete(k)));
     await self.clients.claim();
   })());
 });
 
-async function networkFirst(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
+async function matchCached(request) {
+  // Try exact match, then ignoreSearch, then URL-only match for cross-origin scripts/styles.
+  const exact = await caches.match(request);
+  if (exact) return exact;
+  const ignoreSearch = await caches.match(request, { ignoreSearch: true });
+  if (ignoreSearch) return ignoreSearch;
+  if (request.url) {
+    const byUrl = await caches.match(request.url);
+    if (byUrl) return byUrl;
+  }
+  return null;
+}
+
+async function networkFirst(request, { cacheName = RUNTIME_CACHE, cacheKey = request } = {}) {
   try {
-    const response = await fetch(new Request(request, { cache: 'no-store' }));
-    if (response && response.ok) {
-      cache.put(request, response.clone());
-    }
+    const response = await fetch(request);
+    await putInCache(cacheName, cacheKey, response);
     return response;
   } catch (err) {
-    const cached = await cache.match(request);
+    const cached = await matchCached(cacheKey);
     if (cached) return cached;
-    // Also check static cache for precached JSON
-    const staticCached = await caches.match(request);
-    if (staticCached) return staticCached;
     throw err;
   }
 }
 
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(RUNTIME_CACHE);
-  const cached = await cache.match(request);
-  const fetchPromise = fetch(request).then((response) => {
-    if (response && (response.ok || response.type === 'opaque')) {
-      cache.put(request, response.clone());
+async function cacheFirst(request, { cacheName = RUNTIME_CACHE } = {}) {
+  const cached = await matchCached(request);
+  if (cached) {
+    // Background refresh for same-origin.
+    if (new URL(request.url).origin === self.location.origin) {
+      eventWaitUntilSafe(fetch(request).then((res) => putInCache(cacheName, request, res)).catch(() => {}));
     }
+    return cached;
+  }
+  try {
+    const response = await fetch(request);
+    await putInCache(cacheName, request, response);
     return response;
-  }).catch(() => null);
-  return cached || fetchPromise || fetch(request);
+  } catch (err) {
+    // Last-resort: for navigation return app shell.
+    if (request.mode === 'navigate') {
+      const shell = await caches.match('./index.html', { ignoreSearch: true }) || await caches.match('./');
+      if (shell) return shell;
+    }
+    return new Response('Offline', { status: 503, statusText: 'Offline', headers: { 'Content-Type': 'text/plain' } });
+  }
+}
+
+// Helper to use waitUntil when available from event context; no-op fallback.
+function eventWaitUntilSafe(promise) {
+  // This is only meaningful when called from a fetch handler where we can access the event.
+  // We intentionally swallow here; callers in fetch will use event.waitUntil directly when needed.
+  return promise;
 }
 
 self.addEventListener('fetch', (event) => {
@@ -80,7 +142,7 @@ self.addEventListener('fetch', (event) => {
 
   // Routine JSON: network-first so updates show when online, offline fallback.
   if (sameOrigin && url.pathname.endsWith('/vu_sicip_routine.json')) {
-    event.respondWith(networkFirst(request));
+    event.respondWith(networkFirst(new Request(request, { cache: 'no-store' }), { cacheName: RUNTIME_CACHE, cacheKey: request }));
     return;
   }
 
@@ -89,32 +151,53 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        const cache = await caches.open(STATIC_CACHE);
-        cache.put('./index.html', response.clone());
+        await putInCache(STATIC_CACHE, './index.html', response);
         return response;
       } catch (err) {
-        return (await caches.match('./index.html')) || (await caches.match('./'));
+        return (await matchCached(new Request('./index.html')))
+          || (await caches.match('./index.html', { ignoreSearch: true }))
+          || (await caches.match('./', { ignoreSearch: true }))
+          || new Response('Offline. Please reconnect and reload once.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
       }
     })());
     return;
   }
 
-  // Same-origin static assets: cache-first, then network.
+  // Same-origin static assets.
   if (sameOrigin) {
     event.respondWith((async () => {
-      const cached = await caches.match(request);
+      const cached = await matchCached(request);
       if (cached) {
-        // Refresh in background
-        event.waitUntil(staleWhileRevalidate(request));
+        // Refresh static assets in background.
+        event.waitUntil(fetch(request).then((res) => putInCache(RUNTIME_CACHE, request, res)).catch(() => {}));
         return cached;
       }
-      return staleWhileRevalidate(request);
+      try {
+        const response = await fetch(request);
+        await putInCache(RUNTIME_CACHE, request, response);
+        return response;
+      } catch (err) {
+        return new Response('', { status: 504 });
+      }
     })());
     return;
   }
 
-  // Cross-origin (fonts, CDN): stale-while-revalidate.
-  event.respondWith(staleWhileRevalidate(request));
+  // Cross-origin (CDN scripts/styles/fonts): cache-first for offline reliability.
+  event.respondWith((async () => {
+    const cached = await matchCached(request);
+    if (cached) return cached;
+    try {
+      const response = await fetch(request);
+      await putInCache(RUNTIME_CACHE, request, response);
+      return response;
+    } catch (err) {
+      // Try URL-only match as last resort
+      const byUrl = await caches.match(request.url);
+      if (byUrl) return byUrl;
+      return new Response('', { status: 504 });
+    }
+  })());
 });
 
 self.addEventListener('message', (event) => {
