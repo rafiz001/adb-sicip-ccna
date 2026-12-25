@@ -1,0 +1,221 @@
+{
+  "program": "VU-SICIP Vendor Certification Training Project",
+  "institution": "Varendra University",
+  "timezone": "Asia/Dhaka (UTC+6)",
+  "courses": [
+    {
+      "id": "ccna",
+      "name": "CCNA",
+      "room": "Room-104",
+      "weekly_hours": 15.0,
+      "days": [
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Wednesday",
+        "Friday"
+      ]
+    },
+    {
+      "id": "jp_batch_1",
+      "name": "Japanese Language Course (Batch 1)",
+      "room": "Room-109",
+      "format": "8 hours in person + 2 hours online",
+      "weekly_hours": 10.0,
+      "days": [
+        "Saturday",
+        "Sunday",
+        "Monday",
+        "Wednesday",
+        "Thursday"
+      ]
+    }
+  ],
+  "summary": {
+    "total_weekly_hours": 25.0,
+    "ccna_hours": 15.0,
+    "language_hours": 10.0,
+    "day_off": "Tuesday",
+    "notes": "No Japanese Language online/offline classes on Friday."
+  },
+  "schedule": [
+    {
+      "day": "Saturday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Morning session",
+          "start_time": "10:00",
+          "end_time": "13:00",
+          "display_time": "10:00 AM - 1:00 PM",
+          "duration_hours": 3.0,
+          "location": "Room-104",
+          "mode": "In person"
+        },
+        {
+          "course_id": "jp_batch_1",
+          "course": "Japanese Language",
+          "batch": "Batch 1",
+          "activity": "New lessons",
+          "start_time": "14:00",
+          "end_time": "16:00",
+          "display_time": "2:00 PM - 4:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-109",
+          "mode": "In person"
+        },
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Afternoon session",
+          "start_time": "16:00",
+          "end_time": "17:00",
+          "display_time": "4:00 PM - 5:00 PM",
+          "duration_hours": 1.0,
+          "location": "Room-104",
+          "mode": "In person"
+        }
+      ]
+    },
+    {
+      "day": "Sunday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "jp_batch_1",
+          "course": "Japanese Language",
+          "batch": "Batch 1",
+          "activity": "New lessons",
+          "start_time": "17:00",
+          "end_time": "19:00",
+          "display_time": "5:00 PM - 7:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-109",
+          "mode": "In person"
+        },
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Evening session",
+          "start_time": "19:00",
+          "end_time": "21:00",
+          "display_time": "7:00 PM - 9:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-104",
+          "mode": "In person"
+        }
+      ]
+    },
+    {
+      "day": "Monday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "jp_batch_1",
+          "course": "Japanese Language",
+          "batch": "Batch 1",
+          "activity": "New lessons",
+          "start_time": "17:00",
+          "end_time": "19:00",
+          "display_time": "5:00 PM - 7:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-109",
+          "mode": "In person"
+        },
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Evening session",
+          "start_time": "19:00",
+          "end_time": "21:00",
+          "display_time": "7:00 PM - 9:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-104",
+          "mode": "In person"
+        }
+      ]
+    },
+    {
+      "day": "Tuesday",
+      "is_day_off": true,
+      "classes": []
+    },
+    {
+      "day": "Wednesday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "jp_batch_1",
+          "course": "Japanese Language",
+          "batch": "Batch 1",
+          "activity": "Practice and review",
+          "start_time": "17:00",
+          "end_time": "19:00",
+          "display_time": "5:00 PM - 7:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-109",
+          "mode": "In person"
+        },
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Evening session",
+          "start_time": "19:00",
+          "end_time": "21:00",
+          "display_time": "7:00 PM - 9:00 PM",
+          "duration_hours": 2.0,
+          "location": "Room-104",
+          "mode": "In person"
+        }
+      ]
+    },
+    {
+      "day": "Thursday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "jp_batch_1",
+          "course": "Japanese Language",
+          "batch": "Batch 1",
+          "activity": "Joint test and review",
+          "start_time": "19:00",
+          "end_time": "21:00",
+          "display_time": "7:00 PM - 9:00 PM",
+          "duration_hours": 2.0,
+          "location": "Online (Both batches)",
+          "mode": "Online"
+        }
+      ]
+    },
+    {
+      "day": "Friday",
+      "is_day_off": false,
+      "classes": [
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Morning session",
+          "start_time": "10:00",
+          "end_time": "12:30",
+          "display_time": "10:00 AM - 12:30 PM",
+          "duration_hours": 2.5,
+          "location": "Room-104",
+          "mode": "In person"
+        },
+        {
+          "course_id": "ccna",
+          "course": "CCNA",
+          "activity": "Afternoon session",
+          "start_time": "14:30",
+          "end_time": "17:00",
+          "display_time": "2:30 PM - 5:00 PM",
+          "duration_hours": 2.5,
+          "location": "Room-104",
+          "mode": "In person"
+        }
+      ]
+    }
+  ]
+}
