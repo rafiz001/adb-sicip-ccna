@@ -1,11 +1,16 @@
 /* VU-SICIP Routine Service Worker
- * Offline strategy:
- * - Precache app shell + required CDN scripts/styles on install.
- * - Routine JSON: network-first (updates when online), cache fallback offline.
+ *
+ * Caching model:
+ * - STATIC_CACHE (versioned): app shell + precached CDN assets. Refreshed on deploy (VERSION bump).
+ * - RUNTIME_CACHE (versioned): runtime-cached items (routine JSON, font files, misc). Cleared on activate.
+ *
+ * Strategies:
+ * - vu_sicip_routine.json: network-first (fresh when online), cache fallback offline.
  * - Navigation: network-first, fallback to cached index.html offline.
- * - Other assets: cache-first, then network, then cache.
+ * - Same-origin static assets: cache-first, background refresh into STATIC_CACHE.
+ * - Cross-origin (CDN/fonts): cache-first, then network; store in RUNTIME_CACHE.
  */
-const VERSION = 'vu-sicip-2026-05-15-4';
+const VERSION = 'vu-sicip-2026-05-15-5';
 const STATIC_CACHE = `static-${VERSION}`;
 const RUNTIME_CACHE = `runtime-${VERSION}`;
 
@@ -33,6 +38,7 @@ const CDN_ASSETS = [
 
 async function putInCache(cacheName, request, response) {
   if (!response) return;
+  // Cache OK responses and opaque cross-origin responses.
   if (response.ok || response.type === 'opaque') {
     const cache = await caches.open(cacheName);
     await cache.put(request, response.clone());
@@ -40,23 +46,27 @@ async function putInCache(cacheName, request, response) {
 }
 
 async function precache() {
-  const cache = await caches.open(STATIC_CACHE);
+  const staticCache = await caches.open(STATIC_CACHE);
 
   // Same-origin shell: required.
   await Promise.all(APP_SHELL.map(async (url) => {
     const req = new Request(url, { cache: 'reload' });
     const res = await fetch(req);
-    if (!res.ok) throw new Error(`Failed to precache ${url}`);
-    await cache.put(req, res.clone());
+    if (!res.ok) throw new Error(`Failed to precache ${url}: ${res.status}`);
+    await staticCache.put(req, res);
   }));
 
   // Cross-origin CDN assets: best-effort but important for offline rendering.
+  // Use Request objects as keys so caches.match(request) works reliably.
   await Promise.all(CDN_ASSETS.map(async (url) => {
     try {
-      const res = await fetch(new Request(url, { mode: 'no-cors' }));
-      if (res) await cache.put(url, res.clone());
+      const req = new Request(url, { mode: 'no-cors' });
+      const res = await fetch(req);
+      if (res) {
+        await staticCache.put(req, res.clone());
+      }
     } catch (e) {
-      // ignore; runtime cache may cover it after first online use
+      // Ignore individual CDN failure; runtime caching may fill it later.
     }
   }));
 }
@@ -79,13 +89,12 @@ self.addEventListener('activate', (event) => {
 });
 
 async function matchCached(request) {
-  // Try exact match, then ignoreSearch, then URL-only match for cross-origin scripts/styles.
   const exact = await caches.match(request);
   if (exact) return exact;
   const ignoreSearch = await caches.match(request, { ignoreSearch: true });
   if (ignoreSearch) return ignoreSearch;
-  if (request.url) {
-    const byUrl = await caches.match(request.url);
+  if (typeof request === 'string' || request.url) {
+    const byUrl = await caches.match(typeof request === 'string' ? request : request.url);
     if (byUrl) return byUrl;
   }
   return null;
@@ -103,36 +112,6 @@ async function networkFirst(request, { cacheName = RUNTIME_CACHE, cacheKey = req
   }
 }
 
-async function cacheFirst(request, { cacheName = RUNTIME_CACHE } = {}) {
-  const cached = await matchCached(request);
-  if (cached) {
-    // Background refresh for same-origin.
-    if (new URL(request.url).origin === self.location.origin) {
-      eventWaitUntilSafe(fetch(request).then((res) => putInCache(cacheName, request, res)).catch(() => {}));
-    }
-    return cached;
-  }
-  try {
-    const response = await fetch(request);
-    await putInCache(cacheName, request, response);
-    return response;
-  } catch (err) {
-    // Last-resort: for navigation return app shell.
-    if (request.mode === 'navigate') {
-      const shell = await caches.match('./index.html', { ignoreSearch: true }) || await caches.match('./');
-      if (shell) return shell;
-    }
-    return new Response('Offline', { status: 503, statusText: 'Offline', headers: { 'Content-Type': 'text/plain' } });
-  }
-}
-
-// Helper to use waitUntil when available from event context; no-op fallback.
-function eventWaitUntilSafe(promise) {
-  // This is only meaningful when called from a fetch handler where we can access the event.
-  // We intentionally swallow here; callers in fetch will use event.waitUntil directly when needed.
-  return promise;
-}
-
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
@@ -142,7 +121,10 @@ self.addEventListener('fetch', (event) => {
 
   // Routine JSON: network-first so updates show when online, offline fallback.
   if (sameOrigin && url.pathname.endsWith('/vu_sicip_routine.json')) {
-    event.respondWith(networkFirst(new Request(request, { cache: 'no-store' }), { cacheName: RUNTIME_CACHE, cacheKey: request }));
+    event.respondWith(networkFirst(new Request(request, { cache: 'no-store' }), {
+      cacheName: RUNTIME_CACHE,
+      cacheKey: './vu_sicip_routine.json'
+    }));
     return;
   }
 
@@ -151,39 +133,46 @@ self.addEventListener('fetch', (event) => {
     event.respondWith((async () => {
       try {
         const response = await fetch(request);
-        await putInCache(STATIC_CACHE, './index.html', response);
+        if (response && response.ok) {
+          event.waitUntil(putInCache(STATIC_CACHE, './index.html', response.clone()));
+        }
         return response;
       } catch (err) {
-        return (await matchCached(new Request('./index.html')))
+        return (await matchCached('./index.html'))
           || (await caches.match('./index.html', { ignoreSearch: true }))
           || (await caches.match('./', { ignoreSearch: true }))
-          || new Response('Offline. Please reconnect and reload once.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
+          || new Response('Offline. Please reconnect and reload once.', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
       }
     })());
     return;
   }
 
-  // Same-origin static assets.
+  // Same-origin static assets: cache-first, then network; background refresh into STATIC_CACHE.
   if (sameOrigin) {
     event.respondWith((async () => {
       const cached = await matchCached(request);
       if (cached) {
-        // Refresh static assets in background.
-        event.waitUntil(fetch(request).then((res) => putInCache(RUNTIME_CACHE, request, res)).catch(() => {}));
+        event.waitUntil((async () => {
+          try {
+            const response = await fetch(request);
+            await putInCache(STATIC_CACHE, request, response);
+          } catch (_) { /* offline or transient */ }
+        })());
         return cached;
       }
       try {
         const response = await fetch(request);
-        await putInCache(RUNTIME_CACHE, request, response);
+        await putInCache(STATIC_CACHE, request, response);
         return response;
       } catch (err) {
-        return new Response('', { status: 504 });
+        return new Response('', { status: 504, statusText: 'Offline' });
       }
     })());
     return;
   }
 
   // Cross-origin (CDN scripts/styles/fonts): cache-first for offline reliability.
+  // Cache runtime responses (including font files like fonts.gstatic.com .woff2).
   event.respondWith((async () => {
     const cached = await matchCached(request);
     if (cached) return cached;
@@ -192,10 +181,9 @@ self.addEventListener('fetch', (event) => {
       await putInCache(RUNTIME_CACHE, request, response);
       return response;
     } catch (err) {
-      // Try URL-only match as last resort
       const byUrl = await caches.match(request.url);
       if (byUrl) return byUrl;
-      return new Response('', { status: 504 });
+      return new Response('', { status: 504, statusText: 'Offline' });
     }
   })());
 });

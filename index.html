@@ -524,7 +524,37 @@
         if ('serviceWorker' in navigator) {
           const register = async () => {
             try {
+              const hadController = !!navigator.serviceWorker.controller;
               const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' });
+
+              const requestSkipWaiting = (worker) => {
+                if (worker) {
+                  worker.postMessage({ type: 'SKIP_WAITING' });
+                }
+              };
+
+              if (reg.waiting) {
+                requestSkipWaiting(reg.waiting);
+              }
+
+              reg.addEventListener('updatefound', () => {
+                const nw = reg.installing;
+                if (!nw) return;
+                nw.addEventListener('statechange', () => {
+                  if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                    requestSkipWaiting(nw);
+                  }
+                });
+              });
+
+              // Reload once when a new service worker takes control (update case).
+              let reloaded = false;
+              navigator.serviceWorker.addEventListener('controllerchange', () => {
+                if (!hadController || reloaded) return;
+                reloaded = true;
+                window.location.reload();
+              });
+
               // Check for updates when coming back online.
               window.addEventListener('online', () => { reg.update().catch(() => {}); });
               reg.update().catch(() => {});
@@ -630,7 +660,6 @@
       ];
 
       const totalClasses = routine.schedule.reduce((s,d) => s + d.classes.length, 0);
-      const orderedTotalClasses = orderedSchedule.reduce((s,d) => s + d.classes.length, 0);
 
       return (
         <div className="min-h-screen">
